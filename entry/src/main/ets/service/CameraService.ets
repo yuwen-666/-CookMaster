@@ -1,5 +1,6 @@
 import { NetworkService, AIIngredientResult, CreativeRecipe } from './NetworkService';
-import fs from '@ohos.file.fs';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { util } from '@kit.ArkTS';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { common } from '@kit.AbilityKit';
 import image from '@ohos.multimedia.image';
@@ -142,7 +143,7 @@ export class CameraService {
       console.info('读取媒体库图片:', uri);
 
       // 获取文件大小
-      const stat: fs.Stat = fs.statSync(uri);
+      const stat: fs.Stat = await fs.stat(uri);
       const fileSize: number = stat.size;
       console.info('图片文件大小:', fileSize, 'bytes');
 
@@ -159,10 +160,14 @@ export class CameraService {
       }
 
       // 读取文件内容
-      const file: fs.File = fs.openSync(uri, fs.OpenMode.READ_ONLY);
       const buffer: ArrayBuffer = new ArrayBuffer(fileSize);
-      const readLen: number = fs.readSync(file.fd, buffer);
-      fs.closeSync(file);
+      const file: fs.File = await fs.open(uri, fs.OpenMode.READ_ONLY);
+      let readLen: number = 0;
+      try {
+        readLen = await fs.read(file.fd, buffer);
+      } finally {
+        await fs.close(file);
+      }
 
       if (readLen === 0) {
         console.error('读取文件内容为空');
@@ -173,7 +178,7 @@ export class CameraService {
 
       // 转base64
       const uint8Array: Uint8Array = new Uint8Array(buffer);
-      const base64: string = this.arrayBufferToBase64(uint8Array);
+      const base64: string = await new util.Base64Helper().encodeToString(uint8Array);
 
       console.info('Base64编码完成，长度:', base64.length);
       return base64;

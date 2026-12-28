@@ -13,13 +13,42 @@ class CategoryPageParams {
   keyword: string = '';
 }
 
+class RecipeDataSource implements IDataSource {
+  private recipes: Recipe[] = [];
+  private listeners: Set<DataChangeListener> = new Set<DataChangeListener>();
+
+  totalCount(): number {
+    return this.recipes.length;
+  }
+
+  getData(index: number): Recipe {
+    return this.recipes[index];
+  }
+
+  registerDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.add(listener);
+  }
+
+  unregisterDataChangeListener(listener: DataChangeListener): void {
+    this.listeners.delete(listener);
+  }
+
+  reload(recipes: Recipe[]): void {
+    this.recipes = recipes;
+    this.listeners.forEach((listener: DataChangeListener) => {
+      listener.onDataReloaded();
+    });
+  }
+}
+
 /**
  * 分类浏览页
  */
 @Entry
 @Component
 struct CategoryPage {
-  @State recipes: Recipe[] = [];
+  private recipeSource: RecipeDataSource = new RecipeDataSource();
+  @State isEmpty: boolean = true;
   @State isLoading: boolean = true;
   @State selectedCategory: string = '';
   @State selectedCuisine: string = '';
@@ -44,21 +73,24 @@ struct CategoryPage {
   async loadRecipes() {
     this.isLoading = true;
     try {
+      let recipes: Recipe[];
       if (this.searchKeyword) {
-        this.recipes = await this.dbService.searchRecipes(this.searchKeyword);
+        recipes = await this.dbService.searchRecipes(this.searchKeyword);
       } else if (this.selectedCategory) {
-        this.recipes = await this.dbService.getRecipesByCategory(this.selectedCategory);
+        recipes = await this.dbService.getRecipesByCategory(this.selectedCategory);
       } else {
-        this.recipes = await this.dbService.getAllRecipes();
+        recipes = await this.dbService.getAllRecipes();
       }
 
       // 应用筛选
       if (this.selectedCuisine) {
-        this.recipes = this.recipes.filter(r => r.cuisine === this.selectedCuisine);
+        recipes = recipes.filter(r => r.cuisine === this.selectedCuisine);
       }
       if (this.selectedDifficulty) {
-        this.recipes = this.recipes.filter(r => r.difficulty === this.selectedDifficulty);
+        recipes = recipes.filter(r => r.difficulty === this.selectedDifficulty);
       }
+      this.recipeSource.reload(recipes);
+      this.isEmpty = recipes.length === 0;
     } catch (error) {
       console.error('加载菜谱失败:', error);
     }
@@ -75,7 +107,7 @@ struct CategoryPage {
 
       if (this.isLoading) {
         SkeletonView({ skeletonType: 'cardList' })
-      } else if (this.recipes.length === 0) {
+      } else if (this.isEmpty) {
         // 空状态
         Column() {
           Text('🍽️')
@@ -98,11 +130,11 @@ struct CategoryPage {
       } else {
         // 菜谱列表
         List() {
-          ForEach(this.recipes, (recipe: Recipe) => {
+          LazyForEach(this.recipeSource, (recipe: Recipe) => {
             ListItem() {
               this.RecipeListItem(recipe)
             }
-          })
+          }, (recipe: Recipe): string => recipe.id.toString())
         }
         .width('100%')
         .layoutWeight(1)
